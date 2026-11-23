@@ -1902,9 +1902,23 @@ jobs:
       # The test job pins the device to this release.
       release_id: ${{ steps.deploy-hostapp.outputs.release_id }}
     # We want to push a hostapp on push events (PR merge) or dispatch
-    # These conditions should match s3-deploy
     # Force finlize will finalize no matter what - so we want to make sure there is something to finlize - so it will always trigger this if true
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || inputs.force-finalize
+    # Production signatures need review, and devices can pin drafts.
+    # Forks use pull_request_target after approval.
+    # Only the cloud suite uses the draft.
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (
+        startsWith(github.event_name, 'pull_request') &&
+        !inputs.sign-image &&
+        inputs.test_matrix &&
+        (
+          contains(fromJSON(inputs.test_matrix).test_suite, 'cloud') ||
+          contains(fromJSON(inputs.test_matrix).include.*.test_suite, 'cloud')
+        )
+      ) ||
+      inputs.force-finalize
     needs:
       - approved-commit
       - build
@@ -1948,6 +1962,7 @@ jobs:
       # Every service's release assets, already in the flat contract layout. The build job's
       # "Transform release assets" step guarantees one file per key.
       - name: Download release assets
+        if: ${{ !startsWith(github.event_name, 'pull_request') || needs.balena-lib.outputs.should_finalize == 'true' }}
         uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
         with:
           name: release-assets
@@ -2224,7 +2239,9 @@ jobs:
 
       # Rooted at release-assets/ so the single-pattern glob base is release-assets and each key is
       # flat (VERSION, image.json, compressed/part-N.deflate, ...) per the image-maker contract.
+      # Users can manually finalize drafts from other events.
       - name: Upload release assets
+        if: ${{ !startsWith(github.event_name, 'pull_request') || needs.balena-lib.outputs.should_finalize == 'true' }}
         uses: balena-io/upload-balena-release-asset@1bfbc63a7a61a22fbb07f04c3e2d553ff1d2a167 # v0.2.0
         with:
           balena-token: ${{ secrets.BALENA_API_DEPLOY_KEY }}
@@ -2338,9 +2355,7 @@ jobs:
     # We don't need significant resources for this step, and it downloads artifacts faster when
     # using GitHub hosted runners vs self-hosted.
     runs-on: ubuntu-24.04
-    # We want to push a hostapp on push events (PR merge) or dispatch
-    # These conditions should match hostapp-deploy
-    # Force finlize will finalize no matter what - so we want to make sure there is something to finlize - so it will always trigger this if true
+    # Pull request drafts must not publish images to S3.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || inputs.force-finalize
     needs:
       - approved-commit
@@ -3264,6 +3279,35 @@ jobs:
           # It requires permissions to manage autokit workers, and create test fleets
           BALENACLOUD_API_KEY: ${{ secrets.BALENA_API_TEST_KEY }}
 
+  # Delete PR drafts so nobody finalizes one by hand.
+  hostapp-cleanup:
+    name: Delete the draft hostApp
+    runs-on: ubuntu-24.04
+    needs:
+      - balena-lib
+      - hostapp-deploy
+      - test
+    # hostapp-deploy sets its output also when a later step fails.
+    if: >-
+      always() &&
+      startsWith(github.event_name, 'pull_request') &&
+      needs.balena-lib.outputs.should_finalize != 'true' &&
+      needs.hostapp-deploy.outputs.release_id != '' &&
+      needs.hostapp-deploy.outputs.release_id != 'null'
+    environment: ${{ inputs.deploy-environment }}
+    steps:
+      - name: Delete the draft release
+        env:
+          BALENAOS_TOKEN: ${{ secrets.BALENA_API_DEPLOY_KEY }}
+          API_ENV: ${{ vars.BALENA_HOST || vars.BALENARC_BALENA_URL || 'balena-cloud.com' }}
+          RELEASE_ID: ${{ needs.hostapp-deploy.outputs.release_id }}
+        run: |
+          set -euo pipefail
+          curl --silent --fail-with-body --retry 10 --location \
+            -X DELETE -H "Authorization: Bearer ${BALENAOS_TOKEN}" \
+            "https://api.${API_ENV}/v7/release(${RELEASE_ID})"
+          echo "[INFO] Deleted draft release ${RELEASE_ID} from ${API_ENV}"
+
   # This job always runs and will fail if any of the builds or tests fail.
   # This way we can mark this job as required for merging PRs.
   # Otherwise we would need to mark each build and test matrix, suite, etc. as required.
@@ -3279,6 +3323,7 @@ jobs:
       - ami-deploy
       - hostapp-deploy
       - test
+      - hostapp-cleanup
     # The default condition for jobs is success(), which means that this
     # job would be skipped if a previous job failed.
     # Unfortunately GitHub treats skipped jobs as a pass as far as merge requirements!
