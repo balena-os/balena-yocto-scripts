@@ -1,4 +1,17 @@
 - commits:
+    - subject: Update @balena/contrato to ^0.18.0
+      hash: 5910876d512b9ac22f62424b8142a98288e46e4e
+      body: |
+        Update @balena/contrato from 0.6.5 to 0.18.3
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: balena-renovate[bot]
+      nested: []
+  version: 1.44.6
+  title: ""
+  date: 2026-11-30T15:06:10.461Z
+- commits:
     - subject: Change CLI channel to os-profiles-with-runtimes
       hash: 85596207aca5072bc955d6a6b914c4fc02526847
       body: >
