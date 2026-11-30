@@ -769,15 +769,19 @@ jobs:
           fi
           cp "${CONTRACTS_OUTPUT_DIR}/${DEVICE_TYPE_SLUG}/balena-os/balena.yml" "${{ github.workspace }}/balena.yml"
 
+      # Relative, because tar keeps the full source path.
       - name: Upload composition and contract artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
         with:
           name: hostapp-composition
-          retention-days: 3
+          retention-days: "3"
           if-no-files-found: error
-          path: |
+          compression-level: "1"
+          encrypt: ${{ inputs.sign-image || steps.is-private.outputs.result == 'true' }}
+          password: ${{ secrets.PBDKF2_PASSPHRASE }}
+          source: |
             ${{ env.MACHINE }}.hostapp.yml
-            ${{ github.workspace }}/balena.yml
+            balena.yml
 
       # In the old workflow we had to fetch the merge commit, get the check runs from the PR, and check if a device type passed or failed
       # reference: https://github.com/balena-os/github-workflows/blob/master/.github/workflows/build_and_deploy.yml#L89
@@ -1901,10 +1905,11 @@ jobs:
     steps:
 
       - name: Download composition file
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
         with:
           name: hostapp-composition
-          path: ${{ env.DEPLOY_PATH }}
+          destination: ${{ env.DEPLOY_PATH }}
+          password: ${{ secrets.PBDKF2_PASSPHRASE }}
 
       # Every built service's container image (hostapp + extensions), in one artifact. Their
       # filenames (balena-image-<machine>.docker, <recipe>-<machine>.docker) are unique, so they
