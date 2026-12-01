@@ -272,7 +272,9 @@ jobs:
       dt_arch: ${{ steps.balena-lib.outputs.dt_arch }}
       is_private: ${{ steps.is-private.outputs.result }}
       should_finalize: ${{ steps.merge-test-result.outputs.finalize == 'true' || inputs.force-finalize }}
-      is_esr: ${{ startsWith(github.ref, 'refs/tags/v20') }}
+      # Empty when repo.yml has no ESR marker.
+      esr_version: ${{ steps.esr.outputs.esr_version }}
+      is_esr_tag: ${{ startsWith(github.ref, 'refs/tags/v20') }}
       deploy_path: ${{ github.workspace }}/deploy/${{ steps.balena-lib.outputs.device_slug }}/${{ steps.balena-lib.outputs.os_version }}
       balena_host: ${{ env.BALENARC_BALENA_URL }}
       bitbake_targets: ${{ steps.composition.outputs.bitbake_targets }}
@@ -462,6 +464,27 @@ jobs:
 
           dt_arch="$(balena_lib_get_dt_arch "${SLUG}")"
           echo "dt_arch=${dt_arch}" >>"${GITHUB_OUTPUT}"
+
+      # Pull requests can edit the marker, but not tags.
+      - name: Detect ESR
+        id: esr
+        env:
+          OS_VERSION: ${{ steps.balena-lib.outputs.os_version }}
+        run: |
+          esr_version="$(yq '.esr.version // ""' repo.yml)"
+          if [ -n "${esr_version}" ]; then
+            case "${OS_VERSION}" in
+              "${esr_version}".*) ;;
+              *)
+                echo "::error title=ESR version mismatch::repo.yml declares ESR ${esr_version}, but the OS version is ${OS_VERSION}"
+                exit 1
+                ;;
+            esac
+          elif echo "${OS_VERSION}" | grep -Eq '^20[0-9]{2}\.'; then
+            echo "::error title=ESR marker missing::OS version ${OS_VERSION} is an ESR version, but repo.yml has no esr.version"
+            exit 1
+          fi
+          echo "esr_version=${esr_version}" >>"${GITHUB_OUTPUT}"
 
       # Merge the meta-balena base composition with the device repo overlay. A missing file merges
       # as an empty one. With neither file, the base is a default hostapp-only composition.
@@ -1965,7 +1988,7 @@ jobs:
           RELEASE_VERSION: "${{ needs.balena-lib.outputs.os_version }}"
           BOOTABLE: 1
           TRANSLATION: "v6"
-          ESR: "${{ needs.balena-lib.outputs.is_esr }}"
+          ESR: "${{ needs.balena-lib.outputs.esr_version != '' }}"
           balenaCloudEmail: "" # TODO: currently trying to use named API key only, its possible email/pw auth no longer has the additional privileges that it used to
           balenaCloudPassword: "" # TODO: currently trying to use named API key only, its possible email/pw auth no longer has the additional privileges that it used to
           CURL: "curl --silent --retry 10 --location --compressed"
@@ -2009,7 +2032,7 @@ jobs:
 
           # Check if app already exists if it doesn't throw an error
           if [ -z "${_appID}" ] || [ "${_appID}" = "null" ]; then
-            echo "[ERROR] No hostapp found for ${SLUG} - ensure that a publicly available hostapp is created with `is_host: true`"
+            echo "::error title=No hostapp fleet::Cannot find fleet ${BALENAOS_ACCOUNT}/${APPNAME}. Create a public fleet with is_host set to true."
             exit 1
           fi
           echo "${_appID}"
@@ -2099,7 +2122,7 @@ jobs:
           echo "release_id=${_release_id}" >>"${GITHUB_OUTPUT}"
 
       - name: Tag ESR release
-        if: needs.balena-lib.outputs.is_esr == 'true' && needs.balena-lib.outputs.should_finalize
+        if: needs.balena-lib.outputs.is_esr_tag == 'true' && needs.balena-lib.outputs.should_finalize
         env:
           BALENAOS_ACCOUNT: ${{ vars.HOSTAPP_ORG || 'balena_os' }}
           SLUG: "${{ needs.balena-lib.outputs.device_slug }}"
@@ -2399,7 +2422,7 @@ jobs:
 
       - name: Set S3 ESR destination directory
         id: s3-esr-images-dir
-        if: needs.balena-lib.outputs.is_esr == 'true'
+        if: needs.balena-lib.outputs.esr_version != ''
         run: echo "string=esr-images" >>"${GITHUB_OUTPUT}"
 
       # "If no keys are provided, but an IAM role is associated with the EC2 instance, it will be used transparently".

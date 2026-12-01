@@ -22,6 +22,14 @@ The workflow is triggered on :
 6. If its an esr release, esr tags are added. These tags are used by the api to signal the esr status - like next/sunset
 7. Tests are not re-run - they were already run on the PR / commit that was merged
 
+## ESR
+
+The `esr.version` marker in the `repo.yml` of the device repository identifies an ESR build. The run fails when the marker and the OS version disagree.
+
+- An ESR build deploys to the `<slug>-esr` fleet. This fleet must exist.
+- The S3 images of an ESR build go to `esr-images`.
+- Only a build from an ESR version tag (`v20*`) updates the fleet ESR tags.
+
 ## Architecture diagram
 
 ### Big Picture
