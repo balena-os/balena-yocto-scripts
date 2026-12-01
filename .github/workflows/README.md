@@ -28,7 +28,8 @@ The `esr.version` marker in the `repo.yml` of the device repository identifies a
 
 - An ESR build deploys to the `<slug>-esr` fleet. This fleet must exist.
 - The S3 images of an ESR build go to `esr-images`.
-- Only a build from an ESR version tag (`v20*`) updates the fleet ESR tags.
+- A build from an ESR version tag (`v20*`) sets the `version` and `meta-balena-base` tags on its release, draft or final.
+- The workflow updates the fleet ESR tags only after it finalizes that release.
 
 ## Architecture diagram
 

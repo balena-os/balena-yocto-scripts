@@ -2136,15 +2136,11 @@ jobs:
 
           echo "release_id=${_release_id}" >>"${GITHUB_OUTPUT}"
 
+      # Users can finalize drafts later, so tag them too.
       - name: Tag ESR release
-        if: needs.balena-lib.outputs.is_esr_tag == 'true' && needs.balena-lib.outputs.should_finalize
+        if: needs.balena-lib.outputs.is_esr_tag == 'true'
         env:
-          BALENAOS_ACCOUNT: ${{ vars.HOSTAPP_ORG || 'balena_os' }}
-          SLUG: "${{ needs.balena-lib.outputs.device_slug }}"
-          APPNAME: "${{ needs.balena-lib.outputs.device_slug }}-esr"
           META_BALENA_VERSION: "${{ needs.balena-lib.outputs.meta_balena_version }}"
-          TRANSLATION: "v6"
-          CURL: "curl --silent --retry 10 --location --compressed"
           VERSION: ${{ needs.balena-lib.outputs.os_version }}
           HOSTAPP_RELEASE_ID: ${{ steps.deploy-hostapp.outputs.release_id }}
           Q1ESR: "1|01"
@@ -2164,78 +2160,6 @@ jobs:
           fi
           BALENARC_BALENA_URL=${API_ENV} balena tag set version "${VERSION}" --release "${HOSTAPP_RELEASE_ID}"
           BALENARC_BALENA_URL=${API_ENV} balena tag set meta-balena-base "${META_BALENA_VERSION}" --release "${HOSTAPP_RELEASE_ID}"
-
-          _x_version="${VERSION%.*}.x"
-
-          # Sortable "YYYYMM" key for an ESR line (e.g. "2025.10.x" -> 202510,
-          # "2026.1.x" -> 202601), so we can tell whether a release is actually
-          # chronologically newer than what's tracked, instead of just "different
-          # from esr-next". Without this, a backport that lands out of order (e.g.
-          # 2025.10.2 shipping after 2026.1.2 due to merge/backport timing) gets
-          # mistaken for a brand-new ESR quarter and incorrectly cascades the
-          # esr-current/esr-next/esr-sunset tags.
-          _esr_sort_key() {
-            local _year _month
-            _year="${1%%.*}"
-            _month="${1#*.}"
-            _month="${_month%%.*}"
-            printf '%04d%02d' "${_year}" "${_month}"
-          }
-          _x_key=$(_esr_sort_key "${_x_version}")
-
-          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-current%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
-          last_current=$(echo "${_json}" | jq -r -e '.d[0].value') || true
-
-          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-sunset%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
-          last_sunset=$(echo "${_json}" | jq -r -e '.d[0].value') || true
-
-          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-next%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
-          last_next=$(echo "${_json}" | jq -r -e '.d[0].value') || true
-
-
-          if [ "${last_current}" = "null" ]; then
-            echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-current: ${_x_version}"
-            BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-          elif [ "${last_sunset}" = "null" ]; then
-            if [ "${last_next}" = "null" ]; then
-              echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version}"
-              BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-            else
-              _next_key=$(_esr_sort_key "${last_next}")
-              # Only cascade the fleet tags if this is a genuinely newer ESR line.
-              # A patch to a line we already track (current or next) is a no-op here;
-              # the per-release version/meta-balena-base tags above already cover it.
-              if [ "${_x_version}" = "${last_next}" ] || [ "${_x_version}" = "${last_current}" ]; then
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is a patch on an already-tracked ESR line (current: ${last_current}, next: ${last_next}); leaving fleet tags unchanged"
-              elif [ "${_x_key}" -gt "${_next_key}" ]; then
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version} esr-current: ${last_next} esr-sunset: ${last_current}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${last_next}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-sunset "${last_current}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-              else
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is older than the tracked esr-next (${last_next}); leaving fleet tags unchanged"
-              fi
-            fi
-          else
-            if [ "${last_next}" = "null" ]; then
-              >&2 echo "Invalid fleet tags: current: ${last_current} next: ${last_next} sunset: ${last_sunset}"
-              exit 1
-            else
-              _next_key=$(_esr_sort_key "${last_next}")
-              # Same reasoning as above, also covering a very late patch to the
-              # already-sunset line.
-              if [ "${_x_version}" = "${last_next}" ] || [ "${_x_version}" = "${last_current}" ] || [ "${_x_version}" = "${last_sunset}" ]; then
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is a patch on an already-tracked ESR line (current: ${last_current}, next: ${last_next}, sunset: ${last_sunset}); leaving fleet tags unchanged"
-              elif [ "${_x_key}" -gt "${_next_key}" ]; then
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version} esr-current: ${last_next} esr-sunset: ${last_current}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${last_next}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-sunset "${last_current}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-              else
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is older than the tracked esr-next (${last_next}); leaving fleet tags unchanged"
-              fi
-            fi
-          fi
 
       # Rooted at release-assets/ so the single-pattern glob base is release-assets and each key is
       # flat (VERSION, image.json, compressed/part-N.deflate, ...) per the image-maker contract.
@@ -2336,7 +2260,7 @@ jobs:
 
       # Finalize the draft release only after every release asset has been uploaded.
       # Finalizing is what makes the API present the release to devices, so this must
-      # be the last step - a finalized release should never be missing its assets.
+      # follow every asset step - a finalized release should never be missing its assets.
       - name: Finalize release
         if: needs.balena-lib.outputs.should_finalize == 'true'
         env:
@@ -2345,6 +2269,91 @@ jobs:
           set -e
           echo "[INFO] Finalizing release ${RELEASE_ID}"
           balena release finalize "${RELEASE_ID}"
+
+      # These tags change the release lines that users see.
+      - name: Update ESR fleet tags
+        if: needs.balena-lib.outputs.is_esr_tag == 'true' && needs.balena-lib.outputs.should_finalize == 'true'
+        env:
+          BALENAOS_ACCOUNT: ${{ vars.HOSTAPP_ORG || 'balena_os' }}
+          APPNAME: "${{ needs.balena-lib.outputs.device_slug }}-esr"
+          TRANSLATION: "v6"
+          CURL: "curl --silent --retry 10 --location --compressed"
+          VERSION: ${{ needs.balena-lib.outputs.os_version }}
+          API_ENV: ${{ env.BALENARC_BALENA_URL }}
+        run: |
+          set -e
+
+          _x_version="${VERSION%.*}.x"
+
+          # Sortable "YYYYMM" key for an ESR line (e.g. "2025.10.x" -> 202510,
+          # "2026.1.x" -> 202601), so we can tell whether a release is actually
+          # chronologically newer than what's tracked, instead of just "different
+          # from esr-next". Without this, a backport that lands out of order (e.g.
+          # 2025.10.2 shipping after 2026.1.2 due to merge/backport timing) gets
+          # mistaken for a brand-new ESR quarter and incorrectly cascades the
+          # esr-current/esr-next/esr-sunset tags.
+          _esr_sort_key() {
+            local _year _month
+            _year="${1%%.*}"
+            _month="${1#*.}"
+            _month="${_month%%.*}"
+            printf '%04d%02d' "${_year}" "${_month}"
+          }
+          _x_key=$(_esr_sort_key "${_x_version}")
+
+          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-current%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
+          last_current=$(echo "${_json}" | jq -r -e '.d[0].value') || true
+
+          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-sunset%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
+          last_sunset=$(echo "${_json}" | jq -r -e '.d[0].value') || true
+
+          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-next%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
+          last_next=$(echo "${_json}" | jq -r -e '.d[0].value') || true
+
+
+          if [ "${last_current}" = "null" ]; then
+            echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-current: ${_x_version}"
+            BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+          elif [ "${last_sunset}" = "null" ]; then
+            if [ "${last_next}" = "null" ]; then
+              echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version}"
+              BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+            else
+              _next_key=$(_esr_sort_key "${last_next}")
+              # Only cascade the fleet tags if this is a genuinely newer ESR line.
+              # A patch to a line we already track (current or next) is a no-op here;
+              # the per-release version/meta-balena-base tags above already cover it.
+              if [ "${_x_version}" = "${last_next}" ] || [ "${_x_version}" = "${last_current}" ]; then
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is a patch on an already-tracked ESR line (current: ${last_current}, next: ${last_next}); leaving fleet tags unchanged"
+              elif [ "${_x_key}" -gt "${_next_key}" ]; then
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version} esr-current: ${last_next} esr-sunset: ${last_current}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${last_next}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-sunset "${last_current}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+              else
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is older than the tracked esr-next (${last_next}); leaving fleet tags unchanged"
+              fi
+            fi
+          else
+            if [ "${last_next}" = "null" ]; then
+              >&2 echo "Invalid fleet tags: current: ${last_current} next: ${last_next} sunset: ${last_sunset}"
+              exit 1
+            else
+              _next_key=$(_esr_sort_key "${last_next}")
+              # Same reasoning as above, also covering a very late patch to the
+              # already-sunset line.
+              if [ "${_x_version}" = "${last_next}" ] || [ "${_x_version}" = "${last_current}" ] || [ "${_x_version}" = "${last_sunset}" ]; then
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is a patch on an already-tracked ESR line (current: ${last_current}, next: ${last_next}, sunset: ${last_sunset}); leaving fleet tags unchanged"
+              elif [ "${_x_key}" -gt "${_next_key}" ]; then
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version} esr-current: ${last_next} esr-sunset: ${last_current}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${last_next}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-sunset "${last_current}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+              else
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is older than the tracked esr-next (${last_next}); leaving fleet tags unchanged"
+              fi
+            fi
+          fi
 
   ##############################
   # S3 Deploy
