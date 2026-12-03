@@ -1,0 +1,9 @@
+{
+  "id": "github-actions-jobs-yocto-build-deploy",
+  "title": "GitHub Actions jobs: yocto-build-deploy.yml",
+  "extractor": "github-actions-jobs",
+  "renderer": "dag",
+  "inputs": {
+    "workflowPath": ".github/workflows/yocto-build-deploy.yml"
+  }
+}
