@@ -1,4 +1,21 @@
 - commits:
+    - subject: Update @balena/contrato to ^0.18.5
+      hash: 7f4b8075e9b57b7228d4b4eaafc8c33371550c9e
+      body: |
+        Includes the 0.18.4 fix allowing slugs to start with a digit.
+
+        This fixes the Build OS Contract step.
+      footer:
+        Change-type: patch
+        change-type: patch
+        Signed-off-by: guille-vega <guillermo.vega@balena.io>
+        signed-off-by: guille-vega <guillermo.vega@balena.io>
+      author: guille-vega
+      nested: []
+  version: 1.44.10
+  title: ""
+  date: 2026-12-03T08:07:20.276Z
+- commits:
     - subject: Update balena-io/balena-cli to v25.3.1
       hash: 45403713036bf79b39268a32447977be85058131
       body: |
