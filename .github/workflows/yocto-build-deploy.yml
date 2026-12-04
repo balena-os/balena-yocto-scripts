@@ -3300,9 +3300,11 @@ jobs:
           # It requires permissions to manage autokit workers, and create test fleets
           BALENACLOUD_API_KEY: ${{ secrets.BALENA_API_TEST_KEY }}
 
-  # Delete PR drafts so nobody finalizes one by hand.
+  # Delete PR drafts so nobody finalizes one by hand. The keep-draft label holds the
+  # draft of a failed run, because the cloud suite pulls the hostapp and the
+  # extensions from the registry, and debugging needs them there.
   hostapp-cleanup:
-    name: Delete the draft hostApp
+    name: Clean up the draft hostApp
     runs-on: ubuntu-24.04
     needs:
       - balena-lib
@@ -3316,12 +3318,29 @@ jobs:
       needs.hostapp-deploy.outputs.release_id != '' &&
       needs.hostapp-deploy.outputs.release_id != 'null'
     environment: ${{ inputs.deploy-environment }}
+    env:
+      API_ENV: ${{ vars.BALENA_HOST || vars.BALENARC_BALENA_URL || 'balena-cloud.com' }}
+      RELEASE_ID: ${{ needs.hostapp-deploy.outputs.release_id }}
     steps:
+      # The label must be set before the run that fails: the draft of an earlier run
+      # is already gone. A draft release is invisible in the dashboard, so say where
+      # it is.
+      - name: Keep the draft release for debugging
+        if: >-
+          needs.test.result == 'failure' &&
+          contains(github.event.pull_request.labels.*.name, 'keep-draft')
+        run: |
+          echo "::notice title=Draft hostApp kept::The keep-draft label holds release ${RELEASE_ID} on ${API_ENV} because a test suite failed. Pin a device to it to debug, then delete the release."
+          echo "Draft hostApp release \`${RELEASE_ID}\` kept on \`${API_ENV}\` by the \`keep-draft\` label. Delete it when you finish." >>"${GITHUB_STEP_SUMMARY}"
+
       - name: Delete the draft release
+        if: >-
+          !(
+            needs.test.result == 'failure' &&
+            contains(github.event.pull_request.labels.*.name, 'keep-draft')
+          )
         env:
           BALENAOS_TOKEN: ${{ secrets.BALENA_API_DEPLOY_KEY }}
-          API_ENV: ${{ vars.BALENA_HOST || vars.BALENARC_BALENA_URL || 'balena-cloud.com' }}
-          RELEASE_ID: ${{ needs.hostapp-deploy.outputs.release_id }}
         run: |
           set -euo pipefail
           curl --silent --fail-with-body --retry 10 --location \

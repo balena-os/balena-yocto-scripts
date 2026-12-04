@@ -8,7 +8,7 @@ The workflow is triggered on :
 ## On PR events
 
 1. OS is built
-2. draft hostapp release is pushed to balena cloud/staging. This is done by doing a `balena deploy` of the hostapp bundle to an app in balena cloud. A signed build, or a build without the `cloud` suite, skips this step unless `force-finalize` is set. Without `force-finalize`, the draft has no release assets. The workflow deletes it after the tests
+2. draft hostapp release is pushed to balena cloud/staging. This is done by doing a `balena deploy` of the hostapp bundle to an app in balena cloud. A signed build, or a build without the `cloud` suite, skips this step unless `force-finalize` is set. Without `force-finalize`, the draft has no release assets. The workflow deletes it after the tests. Add the `keep-draft` label to the pull request to hold the draft when a test suite fails: the cloud suite pulls the hostapp and the extension images from the registry, so debugging needs the release. Set the label before the run that fails, and delete the release by hand when you finish
 3. Nothing is deployed to s3 - there's no need currently
 4. leviathan tests are run , all 3 suites are in seperate matrix jobs
 
