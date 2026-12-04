@@ -8,7 +8,7 @@ The workflow is triggered on :
 ## On PR events
 
 1. OS is built
-2. draft hostapp release is pushed to balena cloud/staging. This is done by doing a `balena deploy` of the hostapp bundle to an app in balena cloud
+2. draft hostapp release is pushed to balena cloud/staging. This is done by doing a `balena deploy` of the hostapp bundle to an app in balena cloud. A signed build, or a build without the `cloud` suite, skips this step unless `force-finalize` is set. Without `force-finalize`, the draft has no release assets. The workflow deletes it after the tests. Add the `keep-draft` label to the pull request to hold the draft when a test suite fails: the cloud suite pulls the hostapp and the extension images from the registry, so debugging needs the release. Set the label before the run that fails, and delete the release by hand when you finish
 3. Nothing is deployed to s3 - there's no need currently
 4. leviathan tests are run , all 3 suites are in seperate matrix jobs
 
@@ -21,6 +21,15 @@ The workflow is triggered on :
 5. release assets are attached to the hostapp using the file upload api - these include changelogs and licenses - in the case of device specific artifacts like custom rpi usboot `boot.img` they will also go here
 6. If its an esr release, esr tags are added. These tags are used by the api to signal the esr status - like next/sunset
 7. Tests are not re-run - they were already run on the PR / commit that was merged
+
+## ESR
+
+The `esr.version` marker in the `repo.yml` of the device repository identifies an ESR build. The run fails when the marker and the OS version disagree.
+
+- An ESR build deploys to the `<slug>-esr` fleet. This fleet must exist.
+- The S3 images of an ESR build go to `esr-images`.
+- A build from an ESR version tag (`v20*`) sets the `version` and `meta-balena-base` tags on its release, draft or final.
+- The workflow updates the fleet ESR tags only after it finalizes that release.
 
 ## Architecture diagram
 
@@ -51,16 +60,24 @@ flowchart TD
     ForceFinalize-5 --> |yes| DeployFinalHostapp-3[Deploy hostApp as final]
     ForceFinalize-5 --> |"no (default)"| AutoFinalize-5{{Auto Finalize?}}
 
-    ForceFinalize-6 --> |"no (default)"| AutoFinalize-5{{Auto Finalize?}}
+    ForceFinalize-6 --> |"no (default)"| NeedsDraft-2{{Unsigned, with cloud suite?}}
     ForceFinalize-6 --> |yes| DeployFinalESRHostapp-4[Deploy hostApp as ESR final]
 
     DeployFinalHostapp-3 --> DeployFinalS3-3[Deploy S3]
     DeployFinalESRHostapp-4 --> DeployFinalS3-4[Deploy S3 as ESR]
 
-    AutoFinalize-5 --> |"yes (default)"| DoNotDeployHostapp[Do not deploy hostApp]
-    AutoFinalize-5 --> |no| DoNotDeployHostapp
+    AutoFinalize-5 --> |"yes (default)"| NeedsDraft-1{{Unsigned, with cloud suite?}}
+    AutoFinalize-5 --> |no| NeedsDraft-1
+
+    NeedsDraft-1 --> |yes| DeployDraftHostapp-3[Deploy hostApp as draft without assets]
+    NeedsDraft-1 --> |no| DoNotDeployHostapp[Do not deploy hostApp]
+
+    NeedsDraft-2 --> |yes| DeployDraftESRHostapp-3[Deploy hostApp as ESR draft without assets]
+    NeedsDraft-2 --> |no| DoNotDeployHostapp
     
-    DoNotDeployHostapp --> DoNotDeployS3-1[Do not deploy S3]
+    DeployDraftHostapp-3 --> DoNotDeployS3-1[Do not deploy S3]
+    DeployDraftESRHostapp-3 --> DoNotDeployS3-1
+    DoNotDeployHostapp --> DoNotDeployS3-1
 
     TagPush -->|rolling| ForceFinalize-1{{Force Finalize?}}
     TagPush -->|ESR regex| ForceFinalize-2{{Force Finalize?}}
@@ -118,7 +135,7 @@ flowchart TD
     classDef draftESR fill:#64b5f6,stroke:#1e88e5,color:#ffffff,stroke-width:4px,stroke-dasharray: 5 5;
     class DeployFinalHostapp-1,DeployFinalHostapp-2,DeployFinalHostapp-3,DeployFinalS3-1,DeployFinalS3-2,DeployFinalS3-3 final;
     class DeployFinalESRHostapp,DeployFinalESRHostapp-1,DeployFinalESRHostapp-4,DeployFinalS3-4,DeployFinalESRS3,DeployFinalESRS3-2 finalESR;
-    class DeployDraftHostapp-1,DeployDraftHostapp-2 draft;
-    class DeployDraftESRHostapp,DeployDraftESRHostapp2 draftESR;
+    class DeployDraftHostapp-1,DeployDraftHostapp-2,DeployDraftHostapp-3 draft;
+    class DeployDraftESRHostapp,DeployDraftESRHostapp2,DeployDraftESRHostapp-3 draftESR;
     class DoNotDeployS3-1,DoNotDeployS3-2,DoNotDeployS3-3,DoNotDeployS3-4,DoNotDeployS3-5,DoNotDeployHostapp noDeploy;
 ```
