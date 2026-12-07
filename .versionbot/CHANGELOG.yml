@@ -1,4 +1,17 @@
 - commits:
+    - subject: Update js-yaml to v5
+      hash: fd2d110ec81fefa5c2f1dbe1bdaacd68c2bd4f8b
+      body: |
+        Update js-yaml from 3.15.2 to 5.5.0
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: balena-renovate[bot]
+      nested: []
+  version: 1.44.11
+  title: ""
+  date: 2026-12-07T21:05:33.696Z
+- commits:
     - subject: Update @balena/contrato to ^0.18.5
       hash: 7f4b8075e9b57b7228d4b4eaafc8c33371550c9e
       body: |
