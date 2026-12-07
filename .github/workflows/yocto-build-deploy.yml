@@ -210,6 +210,35 @@ env:
 permissions: {}
 
 jobs:
+  # meta-balena ESR branches (YYYY.M.x) are cut before the device repo ones, which may never exist.
+  # Skip the build on a missing ESR ref. Any other missing ref fails at the device repo checkout.
+  device-repo-ref:
+    name: Device repo ref
+    runs-on: ubuntu-24.04
+
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+
+    steps:
+      - name: Check for the device repo ESR ref
+        id: check
+        env:
+          DEVICE_REPO: ${{ inputs.device-repo }}
+          DEVICE_REPO_REF: ${{ inputs.device-repo-ref }}
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          [[ "${DEVICE_REPO_REF}" =~ ^[0-9]{4}\.[0-9]{1,2}\.x$ ]] || exit 0
+          # A private repo is not visible without credentials, so the checkout decides.
+          if ! refs=$(git ls-remote "https://github.com/${DEVICE_REPO}.git" \
+            "refs/heads/${DEVICE_REPO_REF}" "refs/tags/${DEVICE_REPO_REF}"); then
+            echo "::warning::Cannot list refs of ${DEVICE_REPO}, continuing without the ESR ref check"
+            exit 0
+          fi
+          [[ -z "${refs}" ]] || exit 0
+          echo "::notice::${DEVICE_REPO} has no ESR ref ${DEVICE_REPO_REF}, skipping build, test and deploy"
+          echo "skip=true" >> "${GITHUB_OUTPUT}"
+
   approved-commit:
     name: Approved commit
     runs-on: ubuntu-24.04
@@ -240,6 +269,9 @@ jobs:
     # Depend on approved-commit just so we don't run without approvals
     needs:
       - approved-commit
+      - device-repo-ref
+    # A skip here cascades to build, deploy and test.
+    if: needs.device-repo-ref.outputs.skip != 'true'
 
     # This environment requires the following variables:
     # - BALENA_HOST
@@ -903,6 +935,8 @@ jobs:
     # Depend on approved-commit just so we don't run without approvals
     needs:
       - approved-commit
+      - device-repo-ref
+    if: needs.device-repo-ref.outputs.skip != 'true'
 
     # This environment should contain the following variables:
     # - AWS_IAM_ROLE: AWS IAM role to assume
@@ -3243,6 +3277,7 @@ jobs:
     name: All jobs
     runs-on: ubuntu-24.04
     needs:
+      - device-repo-ref
       - approved-commit
       - balena-lib
       - source-mirror-setup
