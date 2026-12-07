@@ -48,7 +48,7 @@ if ( contractsPaths.length === 0 ) {
 }
 
 const blueprints = _.mapValues(BLUEPRINT_PATHS, (blueprintPath) => {
-  return yaml.safeLoad(fs.readFileSync(blueprintPath, 'utf8'))
+  return yaml.load(fs.readFileSync(blueprintPath, 'utf8'))
 })
 
 // Load only the contract types that the blueprints select. Other types
