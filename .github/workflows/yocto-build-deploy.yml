@@ -272,7 +272,9 @@ jobs:
       dt_arch: ${{ steps.balena-lib.outputs.dt_arch }}
       is_private: ${{ steps.is-private.outputs.result }}
       should_finalize: ${{ steps.merge-test-result.outputs.finalize == 'true' || inputs.force-finalize }}
-      is_esr: ${{ startsWith(github.ref, 'refs/tags/v20') }}
+      # Empty when repo.yml has no ESR marker.
+      esr_version: ${{ steps.esr.outputs.esr_version }}
+      is_esr_tag: ${{ startsWith(github.ref, 'refs/tags/v20') }}
       deploy_path: ${{ github.workspace }}/deploy/${{ steps.balena-lib.outputs.device_slug }}/${{ steps.balena-lib.outputs.os_version }}
       balena_host: ${{ env.BALENARC_BALENA_URL }}
       bitbake_targets: ${{ steps.composition.outputs.bitbake_targets }}
@@ -462,6 +464,27 @@ jobs:
 
           dt_arch="$(balena_lib_get_dt_arch "${SLUG}")"
           echo "dt_arch=${dt_arch}" >>"${GITHUB_OUTPUT}"
+
+      # Pull requests can edit the marker, but not tags.
+      - name: Detect ESR
+        id: esr
+        env:
+          OS_VERSION: ${{ steps.balena-lib.outputs.os_version }}
+        run: |
+          esr_version="$(yq '.esr.version // ""' repo.yml)"
+          if [ -n "${esr_version}" ]; then
+            case "${OS_VERSION}" in
+              "${esr_version}".*) ;;
+              *)
+                echo "::error title=ESR version mismatch::repo.yml declares ESR ${esr_version}, but the OS version is ${OS_VERSION}"
+                exit 1
+                ;;
+            esac
+          elif echo "${OS_VERSION}" | grep -Eq '^20[0-9]{2}\.'; then
+            echo "::error title=ESR marker missing::OS version ${OS_VERSION} is an ESR version, but repo.yml has no esr.version"
+            exit 1
+          fi
+          echo "esr_version=${esr_version}" >>"${GITHUB_OUTPUT}"
 
       # Merge the meta-balena base composition with the device repo overlay. A missing file merges
       # as an empty one. With neither file, the base is a default hostapp-only composition.
@@ -769,15 +792,19 @@ jobs:
           fi
           cp "${CONTRACTS_OUTPUT_DIR}/${DEVICE_TYPE_SLUG}/balena-os/balena.yml" "${{ github.workspace }}/balena.yml"
 
+      # Relative, because tar keeps the full source path.
       - name: Upload composition and contract artifacts
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
         with:
           name: hostapp-composition
-          retention-days: 3
+          retention-days: "3"
           if-no-files-found: error
-          path: |
+          compression-level: "1"
+          encrypt: ${{ inputs.sign-image || steps.is-private.outputs.result == 'true' }}
+          password: ${{ secrets.PBDKF2_PASSPHRASE }}
+          source: |
             ${{ env.MACHINE }}.hostapp.yml
-            ${{ github.workspace }}/balena.yml
+            balena.yml
 
       # In the old workflow we had to fetch the merge commit, get the check runs from the PR, and check if a device type passed or failed
       # reference: https://github.com/balena-os/github-workflows/blob/master/.github/workflows/build_and_deploy.yml#L89
@@ -1875,9 +1902,23 @@ jobs:
       # The test job pins the device to this release.
       release_id: ${{ steps.deploy-hostapp.outputs.release_id }}
     # We want to push a hostapp on push events (PR merge) or dispatch
-    # These conditions should match s3-deploy
     # Force finlize will finalize no matter what - so we want to make sure there is something to finlize - so it will always trigger this if true
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || inputs.force-finalize
+    # Production signatures need review, and devices can pin drafts.
+    # Forks use pull_request_target after approval.
+    # Only the cloud suite uses the draft.
+    if: >-
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (
+        startsWith(github.event_name, 'pull_request') &&
+        !inputs.sign-image &&
+        inputs.test_matrix &&
+        (
+          contains(fromJSON(inputs.test_matrix).test_suite, 'cloud') ||
+          contains(fromJSON(inputs.test_matrix).include.*.test_suite, 'cloud')
+        )
+      ) ||
+      inputs.force-finalize
     needs:
       - approved-commit
       - build
@@ -1901,10 +1942,11 @@ jobs:
     steps:
 
       - name: Download composition file
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
         with:
           name: hostapp-composition
-          path: ${{ env.DEPLOY_PATH }}
+          destination: ${{ env.DEPLOY_PATH }}
+          password: ${{ secrets.PBDKF2_PASSPHRASE }}
 
       # Every built service's container image (hostapp + extensions), in one artifact. Their
       # filenames (balena-image-<machine>.docker, <recipe>-<machine>.docker) are unique, so they
@@ -1920,6 +1962,7 @@ jobs:
       # Every service's release assets, already in the flat contract layout. The build job's
       # "Transform release assets" step guarantees one file per key.
       - name: Download release assets
+        if: ${{ !startsWith(github.event_name, 'pull_request') || needs.balena-lib.outputs.should_finalize == 'true' }}
         uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
         with:
           name: release-assets
@@ -1960,7 +2003,7 @@ jobs:
           RELEASE_VERSION: "${{ needs.balena-lib.outputs.os_version }}"
           BOOTABLE: 1
           TRANSLATION: "v6"
-          ESR: "${{ needs.balena-lib.outputs.is_esr }}"
+          ESR: "${{ needs.balena-lib.outputs.esr_version != '' }}"
           balenaCloudEmail: "" # TODO: currently trying to use named API key only, its possible email/pw auth no longer has the additional privileges that it used to
           balenaCloudPassword: "" # TODO: currently trying to use named API key only, its possible email/pw auth no longer has the additional privileges that it used to
           CURL: "curl --silent --retry 10 --location --compressed"
@@ -2004,7 +2047,7 @@ jobs:
 
           # Check if app already exists if it doesn't throw an error
           if [ -z "${_appID}" ] || [ "${_appID}" = "null" ]; then
-            echo "[ERROR] No hostapp found for ${SLUG} - ensure that a publicly available hostapp is created with `is_host: true`"
+            echo "::error title=No hostapp fleet::Cannot find fleet ${BALENAOS_ACCOUNT}/${APPNAME}. Create a public fleet with is_host set to true."
             exit 1
           fi
           echo "${_appID}"
@@ -2093,15 +2136,11 @@ jobs:
 
           echo "release_id=${_release_id}" >>"${GITHUB_OUTPUT}"
 
+      # Users can finalize drafts later, so tag them too.
       - name: Tag ESR release
-        if: needs.balena-lib.outputs.is_esr == 'true' && needs.balena-lib.outputs.should_finalize
+        if: needs.balena-lib.outputs.is_esr_tag == 'true'
         env:
-          BALENAOS_ACCOUNT: ${{ vars.HOSTAPP_ORG || 'balena_os' }}
-          SLUG: "${{ needs.balena-lib.outputs.device_slug }}"
-          APPNAME: "${{ needs.balena-lib.outputs.device_slug }}-esr"
           META_BALENA_VERSION: "${{ needs.balena-lib.outputs.meta_balena_version }}"
-          TRANSLATION: "v6"
-          CURL: "curl --silent --retry 10 --location --compressed"
           VERSION: ${{ needs.balena-lib.outputs.os_version }}
           HOSTAPP_RELEASE_ID: ${{ steps.deploy-hostapp.outputs.release_id }}
           Q1ESR: "1|01"
@@ -2122,81 +2161,11 @@ jobs:
           BALENARC_BALENA_URL=${API_ENV} balena tag set version "${VERSION}" --release "${HOSTAPP_RELEASE_ID}"
           BALENARC_BALENA_URL=${API_ENV} balena tag set meta-balena-base "${META_BALENA_VERSION}" --release "${HOSTAPP_RELEASE_ID}"
 
-          _x_version="${VERSION%.*}.x"
-
-          # Sortable "YYYYMM" key for an ESR line (e.g. "2025.10.x" -> 202510,
-          # "2026.1.x" -> 202601), so we can tell whether a release is actually
-          # chronologically newer than what's tracked, instead of just "different
-          # from esr-next". Without this, a backport that lands out of order (e.g.
-          # 2025.10.2 shipping after 2026.1.2 due to merge/backport timing) gets
-          # mistaken for a brand-new ESR quarter and incorrectly cascades the
-          # esr-current/esr-next/esr-sunset tags.
-          _esr_sort_key() {
-            local _year _month
-            _year="${1%%.*}"
-            _month="${1#*.}"
-            _month="${_month%%.*}"
-            printf '%04d%02d' "${_year}" "${_month}"
-          }
-          _x_key=$(_esr_sort_key "${_x_version}")
-
-          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-current%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
-          last_current=$(echo "${_json}" | jq -r -e '.d[0].value') || true
-
-          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-sunset%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
-          last_sunset=$(echo "${_json}" | jq -r -e '.d[0].value') || true
-
-          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-next%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
-          last_next=$(echo "${_json}" | jq -r -e '.d[0].value') || true
-
-
-          if [ "${last_current}" = "null" ]; then
-            echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-current: ${_x_version}"
-            BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-          elif [ "${last_sunset}" = "null" ]; then
-            if [ "${last_next}" = "null" ]; then
-              echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version}"
-              BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-            else
-              _next_key=$(_esr_sort_key "${last_next}")
-              # Only cascade the fleet tags if this is a genuinely newer ESR line.
-              # A patch to a line we already track (current or next) is a no-op here;
-              # the per-release version/meta-balena-base tags above already cover it.
-              if [ "${_x_version}" = "${last_next}" ] || [ "${_x_version}" = "${last_current}" ]; then
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is a patch on an already-tracked ESR line (current: ${last_current}, next: ${last_next}); leaving fleet tags unchanged"
-              elif [ "${_x_key}" -gt "${_next_key}" ]; then
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version} esr-current: ${last_next} esr-sunset: ${last_current}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${last_next}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-sunset "${last_current}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-              else
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is older than the tracked esr-next (${last_next}); leaving fleet tags unchanged"
-              fi
-            fi
-          else
-            if [ "${last_next}" = "null" ]; then
-              >&2 echo "Invalid fleet tags: current: ${last_current} next: ${last_next} sunset: ${last_sunset}"
-              exit 1
-            else
-              _next_key=$(_esr_sort_key "${last_next}")
-              # Same reasoning as above, also covering a very late patch to the
-              # already-sunset line.
-              if [ "${_x_version}" = "${last_next}" ] || [ "${_x_version}" = "${last_current}" ] || [ "${_x_version}" = "${last_sunset}" ]; then
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is a patch on an already-tracked ESR line (current: ${last_current}, next: ${last_next}, sunset: ${last_sunset}); leaving fleet tags unchanged"
-              elif [ "${_x_key}" -gt "${_next_key}" ]; then
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version} esr-current: ${last_next} esr-sunset: ${last_current}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${last_next}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-sunset "${last_current}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
-              else
-                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is older than the tracked esr-next (${last_next}); leaving fleet tags unchanged"
-              fi
-            fi
-          fi
-
       # Rooted at release-assets/ so the single-pattern glob base is release-assets and each key is
       # flat (VERSION, image.json, compressed/part-N.deflate, ...) per the image-maker contract.
+      # Users can manually finalize drafts from other events.
       - name: Upload release assets
+        if: ${{ !startsWith(github.event_name, 'pull_request') || needs.balena-lib.outputs.should_finalize == 'true' }}
         uses: balena-io/upload-balena-release-asset@1bfbc63a7a61a22fbb07f04c3e2d553ff1d2a167 # v0.2.0
         with:
           balena-token: ${{ secrets.BALENA_API_DEPLOY_KEY }}
@@ -2291,7 +2260,7 @@ jobs:
 
       # Finalize the draft release only after every release asset has been uploaded.
       # Finalizing is what makes the API present the release to devices, so this must
-      # be the last step - a finalized release should never be missing its assets.
+      # follow every asset step - a finalized release should never be missing its assets.
       - name: Finalize release
         if: needs.balena-lib.outputs.should_finalize == 'true'
         env:
@@ -2300,6 +2269,91 @@ jobs:
           set -e
           echo "[INFO] Finalizing release ${RELEASE_ID}"
           balena release finalize "${RELEASE_ID}"
+
+      # These tags change the release lines that users see.
+      - name: Update ESR fleet tags
+        if: needs.balena-lib.outputs.is_esr_tag == 'true' && needs.balena-lib.outputs.should_finalize == 'true'
+        env:
+          BALENAOS_ACCOUNT: ${{ vars.HOSTAPP_ORG || 'balena_os' }}
+          APPNAME: "${{ needs.balena-lib.outputs.device_slug }}-esr"
+          TRANSLATION: "v6"
+          CURL: "curl --silent --retry 10 --location --compressed"
+          VERSION: ${{ needs.balena-lib.outputs.os_version }}
+          API_ENV: ${{ env.BALENARC_BALENA_URL }}
+        run: |
+          set -e
+
+          _x_version="${VERSION%.*}.x"
+
+          # Sortable "YYYYMM" key for an ESR line (e.g. "2025.10.x" -> 202510,
+          # "2026.1.x" -> 202601), so we can tell whether a release is actually
+          # chronologically newer than what's tracked, instead of just "different
+          # from esr-next". Without this, a backport that lands out of order (e.g.
+          # 2025.10.2 shipping after 2026.1.2 due to merge/backport timing) gets
+          # mistaken for a brand-new ESR quarter and incorrectly cascades the
+          # esr-current/esr-next/esr-sunset tags.
+          _esr_sort_key() {
+            local _year _month
+            _year="${1%%.*}"
+            _month="${1#*.}"
+            _month="${_month%%.*}"
+            printf '%04d%02d' "${_year}" "${_month}"
+          }
+          _x_key=$(_esr_sort_key "${_x_version}")
+
+          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-current%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
+          last_current=$(echo "${_json}" | jq -r -e '.d[0].value') || true
+
+          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-sunset%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
+          last_sunset=$(echo "${_json}" | jq -r -e '.d[0].value') || true
+
+          _json=$(${CURL} -XGET "https://api.${API_ENV}/${TRANSLATION}/application_tag?\$select=tag_key,value&\$filter=(application/app_name%20eq%20%27${APPNAME}%27)%20and%20(tag_key%20eq%20%27esr-next%27)" -H "Content-Type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}")
+          last_next=$(echo "${_json}" | jq -r -e '.d[0].value') || true
+
+
+          if [ "${last_current}" = "null" ]; then
+            echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-current: ${_x_version}"
+            BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+          elif [ "${last_sunset}" = "null" ]; then
+            if [ "${last_next}" = "null" ]; then
+              echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version}"
+              BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+            else
+              _next_key=$(_esr_sort_key "${last_next}")
+              # Only cascade the fleet tags if this is a genuinely newer ESR line.
+              # A patch to a line we already track (current or next) is a no-op here;
+              # the per-release version/meta-balena-base tags above already cover it.
+              if [ "${_x_version}" = "${last_next}" ] || [ "${_x_version}" = "${last_current}" ]; then
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is a patch on an already-tracked ESR line (current: ${last_current}, next: ${last_next}); leaving fleet tags unchanged"
+              elif [ "${_x_key}" -gt "${_next_key}" ]; then
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version} esr-current: ${last_next} esr-sunset: ${last_current}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${last_next}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-sunset "${last_current}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+              else
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is older than the tracked esr-next (${last_next}); leaving fleet tags unchanged"
+              fi
+            fi
+          else
+            if [ "${last_next}" = "null" ]; then
+              >&2 echo "Invalid fleet tags: current: ${last_current} next: ${last_next} sunset: ${last_sunset}"
+              exit 1
+            else
+              _next_key=$(_esr_sort_key "${last_next}")
+              # Same reasoning as above, also covering a very late patch to the
+              # already-sunset line.
+              if [ "${_x_version}" = "${last_next}" ] || [ "${_x_version}" = "${last_current}" ] || [ "${_x_version}" = "${last_sunset}" ]; then
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is a patch on an already-tracked ESR line (current: ${last_current}, next: ${last_next}, sunset: ${last_sunset}); leaving fleet tags unchanged"
+              elif [ "${_x_key}" -gt "${_next_key}" ]; then
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] Tagging fleet with esr-next: ${_x_version} esr-current: ${last_next} esr-sunset: ${last_current}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-next "${_x_version}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-current "${last_next}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+                BALENARC_BALENA_URL=${API_ENV} balena tag set esr-sunset "${last_current}" --fleet "${BALENAOS_ACCOUNT}/${APPNAME}"
+              else
+                echo "[INFO][${BALENAOS_ACCOUNT}/${APPNAME}] ${_x_version} is older than the tracked esr-next (${last_next}); leaving fleet tags unchanged"
+              fi
+            fi
+          fi
 
   ##############################
   # S3 Deploy
@@ -2310,9 +2364,7 @@ jobs:
     # We don't need significant resources for this step, and it downloads artifacts faster when
     # using GitHub hosted runners vs self-hosted.
     runs-on: ubuntu-24.04
-    # We want to push a hostapp on push events (PR merge) or dispatch
-    # These conditions should match hostapp-deploy
-    # Force finlize will finalize no matter what - so we want to make sure there is something to finlize - so it will always trigger this if true
+    # Pull request drafts must not publish images to S3.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || inputs.force-finalize
     needs:
       - approved-commit
@@ -2394,7 +2446,7 @@ jobs:
 
       - name: Set S3 ESR destination directory
         id: s3-esr-images-dir
-        if: needs.balena-lib.outputs.is_esr == 'true'
+        if: needs.balena-lib.outputs.esr_version != ''
         run: echo "string=esr-images" >>"${GITHUB_OUTPUT}"
 
       # "If no keys are provided, but an IAM role is associated with the EC2 instance, it will be used transparently".
@@ -3135,16 +3187,24 @@ jobs:
           password: ${{ secrets.PBDKF2_PASSPHRASE }}
 
       # The cloud suite passes silently without a release id.
+      # A skipped job does not count as failed.
+      # A signed pull request has no hostapp release.
       - name: Require a deployed hostapp for the cloud suite
-        if: matrix.test_suite == 'cloud' && needs.hostapp-deploy.result == 'failure'
+        if: >-
+          matrix.test_suite == 'cloud' &&
+          !(inputs.sign-image && startsWith(github.event_name, 'pull_request')) &&
+          (needs.hostapp-deploy.outputs.release_id == '' ||
+           needs.hostapp-deploy.outputs.release_id == 'null')
+        env:
+          DEPLOY_RESULT: ${{ needs.hostapp-deploy.result }}
         run: |
-          echo "::error title=hostapp-deploy failed::Cloud suite cannot assert hostapp extensions"
+          echo "::error title=No hostapp release id::The hostapp-deploy result is ${DEPLOY_RESULT}. The cloud suite cannot test hostapp extensions."
           exit 1
 
       # Leviathan uploads the suite directory, but no workflow env.
       # A release id is only valid on the cloud that deployed it.
       - name: Skip the hostapp release ids from another cloud
-        if: matrix.test_suite == 'cloud' && needs.hostapp-deploy.outputs.release_id != '' && (matrix.environment || 'balena-cloud.com') != inputs.deploy-environment
+        if: matrix.test_suite == 'cloud' && (matrix.environment || 'balena-cloud.com') != inputs.deploy-environment
         env:
           TEST_ENVIRONMENT: ${{ matrix.environment || 'balena-cloud.com' }}
           DEPLOY_ENVIRONMENT: ${{ inputs.deploy-environment }}
@@ -3152,7 +3212,11 @@ jobs:
           echo "::warning title=Cloud extension cases skipped::The hostapp deployed to ${DEPLOY_ENVIRONMENT}, but the cloud suite tests on ${TEST_ENVIRONMENT}"
 
       - name: Stage the hostapp release ids for the cloud suite
-        if: matrix.test_suite == 'cloud' && needs.hostapp-deploy.outputs.release_id != '' && needs.hostapp-deploy.outputs.release_id != 'null' && (matrix.environment || 'balena-cloud.com') == inputs.deploy-environment
+        if: >-
+          matrix.test_suite == 'cloud' &&
+          needs.hostapp-deploy.outputs.release_id != '' &&
+          needs.hostapp-deploy.outputs.release_id != 'null' &&
+          (matrix.environment || 'balena-cloud.com') == inputs.deploy-environment
         env:
           HOSTAPP_RELEASE_ID: ${{ needs.hostapp-deploy.outputs.release_id }}
           SUPERVISOR_RELEASE_ID: ${{ matrix.supervisor_release_id || vars.SUPERVISOR_RELEASE_ID }}
@@ -3236,6 +3300,54 @@ jobs:
           # It requires permissions to manage autokit workers, and create test fleets
           BALENACLOUD_API_KEY: ${{ secrets.BALENA_API_TEST_KEY }}
 
+  # Delete PR drafts so nobody finalizes one by hand. The keep-draft label holds the
+  # draft of a failed run, because the cloud suite pulls the hostapp and the
+  # extensions from the registry, and debugging needs them there.
+  hostapp-cleanup:
+    name: Clean up the draft hostApp
+    runs-on: ubuntu-24.04
+    needs:
+      - balena-lib
+      - hostapp-deploy
+      - test
+    # hostapp-deploy sets its output also when a later step fails.
+    if: >-
+      always() &&
+      startsWith(github.event_name, 'pull_request') &&
+      needs.balena-lib.outputs.should_finalize != 'true' &&
+      needs.hostapp-deploy.outputs.release_id != '' &&
+      needs.hostapp-deploy.outputs.release_id != 'null'
+    environment: ${{ inputs.deploy-environment }}
+    env:
+      API_ENV: ${{ vars.BALENA_HOST || vars.BALENARC_BALENA_URL || 'balena-cloud.com' }}
+      RELEASE_ID: ${{ needs.hostapp-deploy.outputs.release_id }}
+    steps:
+      # The label must be set before the run that fails: the draft of an earlier run
+      # is already gone. A draft release is invisible in the dashboard, so say where
+      # it is.
+      - name: Keep the draft release for debugging
+        if: >-
+          needs.test.result == 'failure' &&
+          contains(github.event.pull_request.labels.*.name, 'keep-draft')
+        run: |
+          echo "::notice title=Draft hostApp kept::The keep-draft label holds release ${RELEASE_ID} on ${API_ENV} because a test suite failed. Pin a device to it to debug, then delete the release."
+          echo "Draft hostApp release \`${RELEASE_ID}\` kept on \`${API_ENV}\` by the \`keep-draft\` label. Delete it when you finish." >>"${GITHUB_STEP_SUMMARY}"
+
+      - name: Delete the draft release
+        if: >-
+          !(
+            needs.test.result == 'failure' &&
+            contains(github.event.pull_request.labels.*.name, 'keep-draft')
+          )
+        env:
+          BALENAOS_TOKEN: ${{ secrets.BALENA_API_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          curl --silent --fail-with-body --retry 10 --location \
+            -X DELETE -H "Authorization: Bearer ${BALENAOS_TOKEN}" \
+            "https://api.${API_ENV}/v7/release(${RELEASE_ID})"
+          echo "[INFO] Deleted draft release ${RELEASE_ID} from ${API_ENV}"
+
   # This job always runs and will fail if any of the builds or tests fail.
   # This way we can mark this job as required for merging PRs.
   # Otherwise we would need to mark each build and test matrix, suite, etc. as required.
@@ -3251,6 +3363,7 @@ jobs:
       - ami-deploy
       - hostapp-deploy
       - test
+      - hostapp-cleanup
     # The default condition for jobs is success(), which means that this
     # job would be skipped if a previous job failed.
     # Unfortunately GitHub treats skipped jobs as a pass as far as merge requirements!
