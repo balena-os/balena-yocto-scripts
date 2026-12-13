@@ -198,6 +198,8 @@ env:
   MACHINE: ${{ inputs.machine }}
   SLUG: ${{ inputs.slug || inputs.machine }}
   VERBOSE: verbose
+  # balena API translation for every API call in this workflow.
+  TRANSLATION: "v7"
   WORKFLOW_NAME: ${{ github.workflow }}
   # Suites that read extension images from their directory.
   EXTENSION_SUITES: '["hup"]'
@@ -431,7 +433,6 @@ jobs:
         id: balena-lib
         env:
           CURL: "curl --silent --retry 10 --location --compressed"
-          TRANSLATION: "v6"
           BALENAOS_TOKEN: ${{ secrets.BALENA_API_DEPLOY_KEY }}
           API_ENV: ${{ env.BALENARC_BALENA_URL }}
         run: |
@@ -751,7 +752,6 @@ jobs:
         id: is-private
         env:
           API_ENV: ${{ env.BALENARC_BALENA_URL }}
-          TRANSLATION: "v6"
           DEVICE_SLUG: ${{ steps.balena-lib.outputs.device_slug }}
         with:
           result-encoding: json
@@ -2006,7 +2006,6 @@ jobs:
           META_BALENA_VERSION: "${{ needs.balena-lib.outputs.meta_balena_version }}"
           RELEASE_VERSION: "${{ needs.balena-lib.outputs.os_version }}"
           BOOTABLE: 1
-          TRANSLATION: "v6"
           ESR: "${{ needs.balena-lib.outputs.esr_version != '' }}"
           balenaCloudEmail: "" # TODO: currently trying to use named API key only, its possible email/pw auth no longer has the additional privileges that it used to
           balenaCloudPassword: "" # TODO: currently trying to use named API key only, its possible email/pw auth no longer has the additional privileges that it used to
@@ -2233,7 +2232,7 @@ jobs:
           # a clear message, not surface later as a misleading "missing assets" error (empty keys)
           # or a cryptic jq error.
           if ! _json=$(${CURL} -XGET -H "Content-type: application/json" -H "Authorization: Bearer ${BALENAOS_TOKEN}" \
-            "https://api.${API_ENV}/v7/release_asset?\$filter=release%20eq%20${RELEASE_ID}&\$select=asset_key"); then
+            "https://api.${API_ENV}/${TRANSLATION}/release_asset?\$filter=release%20eq%20${RELEASE_ID}&\$select=asset_key"); then
             echo "::error title=Release asset query failed::Could not read assets for release ${RELEASE_ID}: ${_json}"
             exit 1
           fi
@@ -2280,7 +2279,6 @@ jobs:
         env:
           BALENAOS_ACCOUNT: ${{ vars.HOSTAPP_ORG || 'balena_os' }}
           APPNAME: "${{ needs.balena-lib.outputs.device_slug }}-esr"
-          TRANSLATION: "v6"
           CURL: "curl --silent --retry 10 --location --compressed"
           VERSION: ${{ needs.balena-lib.outputs.os_version }}
           API_ENV: ${{ env.BALENARC_BALENA_URL }}
@@ -3349,7 +3347,7 @@ jobs:
           set -euo pipefail
           curl --silent --fail-with-body --retry 10 --location \
             -X DELETE -H "Authorization: Bearer ${BALENAOS_TOKEN}" \
-            "https://api.${API_ENV}/v7/release(${RELEASE_ID})"
+            "https://api.${API_ENV}/${TRANSLATION}/release(${RELEASE_ID})"
           echo "[INFO] Deleted draft release ${RELEASE_ID} from ${API_ENV}"
 
   # This job always runs and will fail if any of the builds or tests fail.
