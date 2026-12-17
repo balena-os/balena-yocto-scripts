@@ -8,7 +8,7 @@ VERBOSE=${VERBOSE:-0}
 script_dir=$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )
 device_dir=$( if cat /proc/self/cgroup | grep -q docker; then if [ -d "/work" ]; then cd "/work" && pwd; fi; else cd "${script_dir}/../../.." && pwd; fi )
 
-TRANSLATION=${TRANSLATION:-"v6"}
+TRANSLATION=${TRANSLATION:-"v7"}
 
 BALENA_HOSTOS_BLOCK_CLASS="io.balena.image.class"
 BALENA_HOSTOS_BLOCK_STORE="io.balena.image.store"
@@ -1169,8 +1169,6 @@ balena_api_add_release_asset() {
 	local _json
 	local _id
 
-	local TRANSLATION="resin"
-
 	_apiEnv=${_apiEnv:-$(balena_lib_environment)}
 	_token=${_token:-$(balena_lib_token)}
 
@@ -1258,8 +1256,6 @@ balena_api_get_release_assets() {
 	local _token="${3}"
 	local _json
 
-	local TRANSLATION="resin"
-
 	_apiEnv=${_apiEnv:-$(balena_lib_environment)}
 	_token=${_token:-$(balena_lib_token)}
 
@@ -1284,8 +1280,6 @@ balena_api_delete_release_asset() {
 	local _apiEnv="${2}"
 	local _token="${3}"
 	local _json
-
-	local TRANSLATION="resin"
 
 	_apiEnv=${_apiEnv:-$(balena_lib_environment)}
 	_token=${_token:-$(balena_lib_token)}
