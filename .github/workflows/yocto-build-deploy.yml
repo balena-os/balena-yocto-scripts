@@ -798,7 +798,7 @@ jobs:
 
       # Relative, because tar keeps the full source path.
       - name: Upload composition and contract artifacts
-        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/upload@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: hostapp-composition
           retention-days: "3"
@@ -961,7 +961,7 @@ jobs:
       # We don't use this session, it's just to check if the credentials are valid
       # https://github.com/aws-actions/configure-aws-credentials
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c # v6.2.4
         continue-on-error: true # Don't fail at this point as there is still value in running builds and tests
         with:
           role-to-assume: ${{ vars.AWS_IAM_ROLE }}
@@ -1504,7 +1504,7 @@ jobs:
 
       # https://github.com/actions/upload-artifact
       - name: Upload build logs
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: cancelled() == false && steps.check-build-logs.outcome == 'success'
         with:
           name: build-logs-${{ env.MACHINE }}
@@ -1559,7 +1559,7 @@ jobs:
 
       # https://github.com/aws-actions/configure-aws-credentials
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c # v6.2.4
         if: cancelled() == false && needs.source-mirror-setup.outputs.aws-iam-role != ''
         continue-on-error: true
         with:
@@ -1634,7 +1634,7 @@ jobs:
       # Used by Leviathan to test kernel module loading. Uploaded straight from the yocto deploy
       # dir — its filename is already the normalized name consumers expect, so no staging needed.
       - name: Upload kernel-module-headers artifact
-        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/upload@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: kernel-module-headers
           base-directory: build/tmp/deploy/images/${{ env.MACHINE }}
@@ -1685,7 +1685,7 @@ jobs:
 
       - name: Upload extension-kernel-headers artifact
         if: needs.balena-lib.outputs.extension_assets != ''
-        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/upload@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: extension-kernel-headers
           base-directory: ${{ runner.temp }}/extension-kernel-headers
@@ -1700,7 +1700,7 @@ jobs:
       # Uploaded raw: lzma-artifact-action LZMA-compresses in transit, so the previous .img.zip
       # step is redundant.
       - name: Upload balena.img artifact
-        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/upload@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: balena.img
           base-directory: build/tmp/deploy/images/${{ env.MACHINE }}
@@ -1713,7 +1713,7 @@ jobs:
 
       # May be used by Leviathan OS/cloud suites depending on test_image.
       - name: Upload balena-flasher.img artifact
-        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/upload@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: balena-flasher.img
           base-directory: build/tmp/deploy/images/${{ env.MACHINE }}
@@ -1726,7 +1726,7 @@ jobs:
 
       # May be used by Leviathan OS/cloud suites depending on test_image.
       - name: Upload balena-raw.img artifact
-        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/upload@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: balena-raw.img
           base-directory: build/tmp/deploy/images/${{ env.MACHINE }}
@@ -1899,7 +1899,7 @@ jobs:
       # <recipe>-<machine>.docker for extensions); the deploy job matches each back to its service
       # by the same recipe rule.
       - name: Upload container images artifact
-        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/upload@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: container-images
           base-directory: build/tmp/deploy/images/${{ env.MACHINE }}
@@ -1913,7 +1913,7 @@ jobs:
       # Every service's release assets in one artifact, already in the flat contract layout, so the
       # deploy jobs attach (hostapp-deploy) or sync (s3-deploy) the files as they are.
       - name: Upload release assets
-        uses: product-os/lzma-artifact-action/upload@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/upload@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: release-assets
           base-directory: ${{ env.RELEASE_ASSETS }}
@@ -1977,7 +1977,7 @@ jobs:
     steps:
 
       - name: Download composition file
-        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/download@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: hostapp-composition
           destination: ${{ env.DEPLOY_PATH }}
@@ -1988,7 +1988,7 @@ jobs:
       # can't collide. The Deploy step docker-loads each and matches it back to its service.
       # lzma-artifact-action decrypts (when encrypted) + decompresses on download.
       - name: Download container images
-        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/download@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: container-images
           destination: ${{ env.DEPLOY_PATH }}/images
@@ -1998,14 +1998,14 @@ jobs:
       # "Transform release assets" step guarantees one file per key.
       - name: Download release assets
         if: ${{ !startsWith(github.event_name, 'pull_request') || needs.balena-lib.outputs.should_finalize == 'true' }}
-        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/download@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: release-assets
           destination: ${{ env.DEPLOY_PATH }}/release-assets
           password: ${{ secrets.PBDKF2_PASSPHRASE }}
 
       - name: Setup balena CLI
-        uses: balena-io-examples/setup-balena-action@37d2a0954375c9404f57c55ec271030c9e3775ff # v0.1.0
+        uses: balena-io-examples/setup-balena-action@c50ce920232c09ed84f896fc6766a89b4f007ff5 # v0.1.46
         env:
           # renovate: datasource=github-releases depName=balena-io/balena-cli
           BALENA_CLI_VERSION: v25.3.1
@@ -2446,7 +2446,7 @@ jobs:
       # extracts flat into ${DEPLOY_PATH} (= <slug>/<version>) for the S3 sync below.
       # lzma-artifact-action decrypts + decompresses automatically.
       - name: Download release assets
-        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/download@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: release-assets
           destination: ${{ env.DEPLOY_PATH }}
@@ -2464,7 +2464,7 @@ jobs:
 
       # https://github.com/aws-actions/configure-aws-credentials
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c # v6.2.4
         with:
           role-to-assume: ${{ env.AWS_IAM_ROLE }}
           role-session-name: github-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2561,7 +2561,7 @@ jobs:
       # lzma-artifact-action decrypts + decompresses on download, yielding the raw balena.img
       # directly under ${DEPLOY_PATH}/image (no unzip needed).
       - name: Download artifacts
-        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/download@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: balena.img
           destination: ${{ env.DEPLOY_PATH }}/image
@@ -2579,7 +2579,7 @@ jobs:
 
       # https://github.com/aws-actions/configure-aws-credentials
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+        uses: aws-actions/configure-aws-credentials@cbe3b392738ccf3f987d68400dafcf4b0624a56c # v6.2.4
         with:
           role-to-assume: ${{ env.AWS_IAM_ROLE }}
           role-session-name: github-${{ github.job }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -2607,7 +2607,7 @@ jobs:
             echo "AMI_NAME=balenaOS-${VERSION}-${SLUG}" | sed 's/+/-/g' >>"${GITHUB_ENV}"
 
       - name: Setup balena CLI
-        uses: balena-io-examples/setup-balena-action@37d2a0954375c9404f57c55ec271030c9e3775ff # v0.1.0
+        uses: balena-io-examples/setup-balena-action@c50ce920232c09ed84f896fc6766a89b4f007ff5 # v0.1.46
         env:
           # renovate: datasource=github-releases depName=balena-io/balena-cli
           BALENA_CLI_VERSION: v25.3.1
@@ -3168,7 +3168,7 @@ jobs:
       # under ${DEPLOY_PATH}/image (no unzip), and the hostapp docker image / kernel headers under
       # ${DEPLOY_PATH}, ready for the workspace prep below.
       - name: Download OS image
-        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/download@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: ${{ env.BALENA_OS_IMAGE }}
           destination: ${{ env.DEPLOY_PATH }}/image
@@ -3178,14 +3178,14 @@ jobs:
       # yocto name) plus any extension images, which the suite ignores; Prepare workspace renames
       # the hostapp image to balena-image.docker for the suite.
       - name: Download container images
-        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/download@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: container-images
           destination: ${{ env.DEPLOY_PATH }}
           password: ${{ secrets.PBDKF2_PASSPHRASE }}
 
       - name: Download kernel-module-headers
-        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/download@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: kernel-module-headers
           destination: ${{ env.DEPLOY_PATH }}
@@ -3213,7 +3213,7 @@ jobs:
 
       - name: Stage kernel headers in the test suite
         if: needs.balena-lib.outputs.extension_assets != '' && contains(fromJSON(env.HEADERS_SUITES), matrix.test_suite)
-        uses: product-os/lzma-artifact-action/download@b6f9f26aacd2e72237224b0d398e9d03f2f28f52 # v0.1.4
+        uses: product-os/lzma-artifact-action/download@c2cd5ef88828fcdd108cb6ed717dd584065ba4d8 # v0.1.5
         with:
           name: extension-kernel-headers
           destination: ${{ env.SUITES }}/${{ matrix.test_suite }}/headers
