@@ -21,7 +21,6 @@ const fs = require('fs-extra')
 const path = require('path')
 const contrato = require('@balena/contrato')
 const yaml = require('js-yaml')
-const requireAll = require('require-all')
 
 const BUILD_DIR = path.join(__dirname, '../../../build')
 const DEST_DIR = path.join(BUILD_DIR, 'contracts')
@@ -55,6 +54,30 @@ const blueprints = _.mapValues(BLUEPRINT_PATHS, (blueprintPath) => {
 // (e.g. sw.stack, sw.blob) can fail contrato's schema validation.
 const contractTypes = _.uniq(_.flatMap(blueprints, (blueprint) => Object.keys(blueprint.selector)))
 
+// Build every contract under dir. An invalid contract is skipped with a
+// warning, so that one bad contract does not fail every device type.
+function buildContracts (dir) {
+  const contracts = []
+  for (const name of fs.readdirSync(dir)) {
+    const entryPath = path.join(dir, name)
+    if (fs.statSync(entryPath).isDirectory()) {
+      if (!name.startsWith('.')) {
+        contracts.push(...buildContracts(entryPath))
+      }
+      continue
+    }
+    if (!name.endsWith('.json')) {
+      continue
+    }
+    try {
+      contracts.push(...contrato.Contract.build(fs.readJsonSync(entryPath)))
+    } catch (err) {
+      console.warn(`Skipping invalid contract ${entryPath}: ${err.message}`)
+    }
+  }
+  return contracts
+}
+
 // Create universe of contracts
 const universe = new contrato.Contract({
   type: 'meta.universe'
@@ -66,16 +89,7 @@ for (const contractPath of contractsPaths) {
       continue
     }
 
-    const allContracts = requireAll({
-      dirname: typePath,
-      filter: /.json$/,
-      recursive: true,
-      resolve: (json) => {
-        return contrato.Contract.build(json)
-      }
-    })
-
-    universe.addChildren(_.flattenDeep(_.map(_.values(allContracts), _.values)))
+    universe.addChildren(buildContracts(typePath))
   }
 }
 
