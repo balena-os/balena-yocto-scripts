@@ -1009,6 +1009,11 @@ jobs:
       ARTIFACT_ENCRYPT: ${{ inputs.sign-image || needs.balena-lib.outputs.is_private == 'true' }}
       # Staging dir for the release-assets artifact. Must be on the build/tmp/deploy filesystem for hard links.
       RELEASE_ASSETS: build/tmp/release-assets
+      # Globs of the build-logs artifact. The leak check scans the same list it uploads.
+      BUILD_LOGS: |
+        balena-build.log
+        build/tmp/log/**/*.log
+        build/tmp/work/*/*/*/temp/log.*
 
     defaults:
       run:
@@ -1465,22 +1470,48 @@ jobs:
           rm -f "$EXTRACTED_CERT" "$ORIGINAL_CERT_PEM" "$ORIGINAL_CERT_DER"
           exit 0
 
-      # We don't need to encrypt these as they are not sensitive if the repo is public anyway.
+      # Run scripts are left out: bitbake expands variables, including credentials, into them.
+      # This check guards the logs that are uploaded.
+      - name: Check build logs for the signing key
+        id: check-build-logs
+        # always upload build logs, even if the build fails
+        if: cancelled() == false
+        env:
+          SIGN_API_KEY: ${{ secrets.SIGN_API_KEY }}
+        run: |
+          # The job shell traces with -x. Tracing would print the key in the grep command line, and
+          # one line for each log file.
+          set +x
+          set -euo pipefail
+          if [ -z "${SIGN_API_KEY}" ]; then
+            echo "[INFO] SIGN_API_KEY is not set, skipping the check"
+            exit 0
+          fi
+          shopt -s globstar nullglob
+          # xargs keeps the file list below the argument limit. grep exits 1 for a batch with no
+          # match, so judge the result by the file list grep prints.
+          # BUILD_LOGS is unquoted on purpose, so each line expands as a glob.
+          # shellcheck disable=SC2086
+          leaks="$(for f in ${BUILD_LOGS}; do
+              if [ -e "${f}" ]; then printf '%s\0' "${f}"; fi
+            done | xargs -0 --no-run-if-empty grep -lF -- "${SIGN_API_KEY}" || true)"
+          if [ -n "${leaks}" ]; then
+            while IFS= read -r f; do
+              echo "::error file=${f}::Build log contains SIGN_API_KEY"
+            done <<< "${leaks}"
+            exit 1
+          fi
+
       # https://github.com/actions/upload-artifact
       - name: Upload build logs
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        # always upload build logs, even if the build fails
-        if: cancelled() == false
+        if: cancelled() == false && steps.check-build-logs.outcome == 'success'
         with:
           name: build-logs-${{ env.MACHINE }}
           if-no-files-found: error
           retention-days: 7
           compression-level: 7
-          path: |
-            balena-build.log
-            build/tmp/log/**/*.log
-            build/tmp/work/*/*/*/temp/run.*
-            build/tmp/work/*/*/*/temp/log.*
+          path: ${{ env.BUILD_LOGS }}
 
       # If there was a cache miss for this key, save a new cache.
       # Use local S3 cache on self-hosted runners.
