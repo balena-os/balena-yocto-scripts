@@ -20,6 +20,9 @@ useradd -m -u $BUILDER_UID -g $BUILDER_GID -G docker builder && newgrp docker
 # (like being able to clone private git repos from within bitbake using the ssh protocol)
 echo 'Defaults env_keep += "SSH_AUTH_SOCK"' > /etc/sudoers.d/ssh-auth-sock
 
+# The signing classes read the key from the environment
+echo 'Defaults env_keep += "SIGN_API_KEY"' > /etc/sudoers.d/sign-api-key
+
 # Disable host authenticity check when accessing git repos using the ssh protocol
 # (not disabling it will make this script fail because /home/builder/.ssh/known_hosts file is empty)
 mkdir -p /home/builder/.ssh/

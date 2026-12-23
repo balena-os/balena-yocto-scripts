@@ -90,6 +90,7 @@ balena_build_run_barys() {
 		exit 1
 	fi
 	[ -z "${SSH_AUTH_SOCK}" ] && echo "No SSH_AUTH_SOCK in environment - private repositories won't be accessible to the builder" && SSH_AUTH_SOCK="/dev/null"
+	# Bare -e SIGN_API_KEY keeps the value out of the argument list
 	${DOCKER} run --rm ${_docker_run_args} \
 		-v "${work_dir}":/work \
 		-v "${_dl_dir}":/yocto/shared-downloads \
@@ -101,6 +102,7 @@ balena_build_run_barys() {
 		-e BUILDER_GID="$(id -g)" \
 		-e BALENA_TOKEN="${_token}" \
 		-e API_ENV="${_api_env}" \
+		-e SIGN_API_KEY \
 		--name $BUILD_CONTAINER_NAME \
 		--privileged \
 		"${helper_image_id}" \
