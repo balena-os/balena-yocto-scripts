@@ -1,4 +1,18 @@
 - commits:
+    - subject: Update BALENA_CLI_VERSION to v26.1.1
+      hash: 01ca254c36020bd9404e2ff74b549e6fdf684b91
+      body: >
+        This version includes support for profiles on `balena-deploy`
+        and  runtime property parsing.
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: Kyle Harding
+      nested: []
+  version: 1.45.2
+  title: ""
+  date: 2026-12-24T15:08:02.106Z
+- commits:
     - subject: "yocto-build-deploy: Drop run scripts from build logs and check for the
         signing key"
       hash: 579b1e2f929ee37d595420ac33e14f17e607d9c2
