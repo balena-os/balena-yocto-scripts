@@ -1,0 +1,23 @@
+{
+  "id": "container-images",
+  "title": "Container images",
+  "extractor": {
+    "sources": [
+      ".github/projections/container-images/extract.py",
+      ".github/projections/lib/repo.py"
+    ],
+    "command": [
+      "python3",
+      ".github/projections/container-images/extract.py"
+    ]
+  },
+  "renderer": "graph",
+  "execution": {
+    "determinism": "environmental",
+    "scope": [
+      ".github/workflows",
+      "docker-bake.hcl",
+      "automation"
+    ]
+  }
+}

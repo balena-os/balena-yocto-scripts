@@ -1,0 +1,21 @@
+{
+  "id": "reusable-workflow-interface",
+  "title": "Reusable workflow interface",
+  "extractor": {
+    "sources": [
+      ".github/projections/reusable-workflow-interface/extract.py",
+      ".github/projections/lib/repo.py"
+    ],
+    "command": [
+      "python3",
+      ".github/projections/reusable-workflow-interface/extract.py"
+    ]
+  },
+  "renderer": "graph",
+  "execution": {
+    "determinism": "environmental",
+    "scope": [
+      ".github/workflows"
+    ]
+  }
+}

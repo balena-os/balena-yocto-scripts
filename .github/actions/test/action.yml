@@ -28,3 +28,52 @@ runs:
         python3 -m py_compile automation/conversion_scripts/prepare-image.py
         # stdlib unittest; discovers every tests/test_*.py.
         python3 -m unittest discover --start-directory tests --pattern 'test_*.py' --verbose
+
+    # Projections extracts GITHUB_SHA (on a pull request, GitHub's merge commit) in place
+    # only when that commit is HEAD. Flowzone checks out its versioned commit instead.
+    - name: Check out GITHUB_SHA for Projections
+      if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+      shell: bash
+      env:
+        # The repository is public, so the fetch uses no token.
+        REMOTE: ${{ github.server_url }}/${{ github.repository }}.git
+      run: |
+        set -euo pipefail
+        git fetch --depth=1 --no-tags "${REMOTE}" "${GITHUB_SHA}"
+        git -c advice.detachedHead=false checkout --detach "${GITHUB_SHA}"
+
+    # The custom extractors parse YAML with mikefarah yq.
+    - name: Install yq
+      if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+      shell: bash
+      env:
+        YQ_VERSION: v4.54.3
+        YQ_SHA256_AMD64: 129534601871538efe0ba4c5e62a34fb1d5f469bcb975c4fddeb467d82974973
+        YQ_SHA256_ARM64: 89f69310b61b68d1245065a1241d1fc843f7a36cd6103ffd77ad987613bd1b67
+      run: |
+        set -euo pipefail
+        if command -v yq >/dev/null; then
+          yq --version
+          exit 0
+        fi
+        case "${RUNNER_OS}-${RUNNER_ARCH}" in
+          Linux-X64) arch=amd64 sha256="${YQ_SHA256_AMD64}" ;;
+          Linux-ARM64) arch=arm64 sha256="${YQ_SHA256_ARM64}" ;;
+          *) echo "::error::No pinned yq for runner ${RUNNER_OS}-${RUNNER_ARCH}"; exit 1 ;;
+        esac
+        bin="${RUNNER_TEMP}/yq/bin"
+        mkdir -p "${bin}"
+        curl -fsSL --retry 3 -o "${bin}/yq" \
+          "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${arch}"
+        echo "${sha256}  ${bin}/yq" | sha256sum --check --strict
+        chmod +x "${bin}/yq"
+        echo "${bin}" >> "${GITHUB_PATH}"
+
+    # trust runs the custom extractors, which are code from the pull request. The test
+    # step above already runs pull request code in this job, so trust adds no new boundary.
+    - uses: githubnext/projections@34d3cdf0a6e87e8144574da4cce77b2736dc1a80 # v0.3.6
+      if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') }}
+      with:
+        trust: true
+        # A SHA pin installs the latest CLI release unless the version is named.
+        version: v0.3.6
