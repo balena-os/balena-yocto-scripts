@@ -1,0 +1,41 @@
+{
+  "format": "projections.bookmarks",
+  "version": 0,
+  "bookmarks": [
+    {
+      "id": "github-actions-jobs-yocto-build-deploy-pr-934",
+      "title": "#934 Support extension testing",
+      "projectionId": "github-actions-jobs-yocto-build-deploy",
+      "before": "ac62fde95212b8eb2c40b385b530fefbd765846f",
+      "after": "b15c19052b1e6435834d2ce5cf59997782d45061"
+    },
+    {
+      "id": "github-actions-jobs-yocto-build-deploy-pr-933",
+      "title": "#933 hostapp-deploy: Stop depending on s3-deploy",
+      "projectionId": "github-actions-jobs-yocto-build-deploy",
+      "before": "6396c352087dfb8e51878aac70a59b5806eafebf",
+      "after": "30b3efddd7edd170dfc658b42a373fc426e86ba4"
+    },
+    {
+      "id": "reusable-workflow-interface-pr-934",
+      "title": "#934 Support extension testing",
+      "projectionId": "reusable-workflow-interface",
+      "before": "ac62fde95212b8eb2c40b385b530fefbd765846f",
+      "after": "b15c19052b1e6435834d2ce5cf59997782d45061"
+    },
+    {
+      "id": "script-wiring-pr-907",
+      "title": "#907 One composition-driven publishing path for every built service",
+      "projectionId": "script-wiring",
+      "before": "8aa037bbf693fcebce7a7e4e219c6d75d2dead22",
+      "after": "3247b0d0b84c8fdf30dc0fc6096618a5169f5e46"
+    },
+    {
+      "id": "container-images-pr-942",
+      "title": "#942 Update ubuntu:22.04 Docker digest to b000e69",
+      "projectionId": "container-images",
+      "before": "0bf5764fb40947925781012d10bf3e514569d898",
+      "after": "db2e8c820bdd95866baeaeac7204cc147268ccd9"
+    }
+  ]
+}

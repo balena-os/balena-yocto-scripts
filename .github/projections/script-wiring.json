@@ -1,0 +1,24 @@
+{
+  "id": "script-wiring",
+  "title": "Script wiring",
+  "extractor": {
+    "sources": [
+      ".github/projections/script-wiring/extract.py",
+      ".github/projections/lib/repo.py"
+    ],
+    "command": [
+      "python3",
+      ".github/projections/script-wiring/extract.py"
+    ]
+  },
+  "renderer": "graph",
+  "execution": {
+    "determinism": "environmental",
+    "scope": [
+      ".github/workflows",
+      ".github/actions",
+      "build",
+      "automation"
+    ]
+  }
+}
