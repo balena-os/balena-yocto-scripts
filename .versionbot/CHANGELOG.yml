@@ -1,4 +1,17 @@
 - commits:
+    - subject: Update aws/aws-cli to v2.44.9
+      hash: 9c52677ffe21b2f1459efd47f9799ca99b23db62
+      body: |
+        Update aws/aws-cli from 2.41.2 to 2.44.9
+      footer:
+        Change-type: patch
+        change-type: patch
+      author: balena-renovate[bot]
+      nested: []
+  version: 1.45.3
+  title: ""
+  date: 2026-12-28T22:06:59.740Z
+- commits:
     - subject: Update BALENA_CLI_VERSION to v26.1.1
       hash: 01ca254c36020bd9404e2ff74b549e6fdf684b91
       body: >
